@@ -1,0 +1,803 @@
+{
+  "id": "scoreEval12Judge",
+  "name": "12 - score evaluation",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "28f045dc-a8c1-599c-9984-07bccc208daa",
+      "name": "Run by hand"
+    },
+    {
+      "parameters": {
+        "jsCode": "// What to do: mode prepare, labels or run (build_eval.py)\nreturn [{ json: {\n  \"mode\": \"run\",\n  \"judge_model\": \"claude-haiku-5-5\",\n  \"samples\": 5,\n  \"limit\": 0\n} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "30df2d88-fc34-5ab4-8dbe-58561c73c1f7",
+      "name": "Request"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Settings for this workflow\nreturn [{ json: {\n  \"base_id\": \"YOUR_AIRTABLE_BASE_ID\",\n  \"user_id\": \"jonathan\",\n  \"model_sonnet\": \"claude-sonnet-5-5\",\n  \"model_haiku\": \"claude-haiku-5-5\"\n} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "f6baac06-0b38-5160-af58-648c12ccded4",
+      "name": "Settings"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build inventory expects this node; the evaluation does not use the CV's text\nreturn [{ json: { data: '' } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "f070e402-bc94-5b9d-8199-287d8bbdf701",
+      "name": "Read CV"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.airtable.com/v0/{{ $('Settings').first().json.base_id }}/Users",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        0
+      ],
+      "id": "b0537c51-7c36-5993-ab05-133e645c6748",
+      "name": "Get user",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "ABBZJTm3KUdWB65B",
+          "name": "Airtable - joby"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "// My Users row: where the CV is, which chat gets the answer, and a filter for my rows\nconst { user_id } = $('Settings').first().json;\nconst row = ($input.first().json.records || []).find((r) => r.fields.user_id === user_id);\nif (!row) throw new Error(`No Users row with user_id \"${user_id}\"`);\nconst doc = String(row.fields.cv_doc_id || '').match(/\\/d\\/([\\w-]+)/);\nconst chat = String(row.fields.telegram_chat_id || '').trim();\nif (!chat) throw new Error('telegram_chat_id is empty');\nreturn [{ json: {\n  record_id: row.id,\n  cv_doc_id: doc ? doc[1] : String(row.fields.cv_doc_id).trim(),\n  chat_id: chat,\n  user_filter: `FIND(\",${user_id},\", \",\" & ARRAYJOIN({user}, \",\") & \",\")`,\n} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "ee49b9d5-48dc-5544-8819-0bc566b13578",
+      "name": "Check user"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.airtable.com/v0/{{ $('Settings').first().json.base_id }}/Experience",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "filterByFormula",
+              "value": "={{ $('Check user').first().json.user_filter }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1344,
+        0
+      ],
+      "id": "d4124467-94a8-5e06-8fb4-0613abb7e978",
+      "name": "Get experience",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "ABBZJTm3KUdWB65B",
+          "name": "Airtable - joby"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.airtable.com/v0/{{ $('Settings').first().json.base_id }}/Skills",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "filterByFormula",
+              "value": "={{ $('Check user').first().json.user_filter }}"
+            }
+          ]
+        },
+        "options": {
+          "pagination": {
+            "pagination": {
+              "paginationMode": "updateAParameterInEachRequest",
+              "parameters": {
+                "parameters": [
+                  {
+                    "type": "qs",
+                    "name": "offset",
+                    "value": "={{ $response.body.offset }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ !$response.body.offset }}",
+              "limitPagesFetched": true,
+              "maxRequests": 50
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1568,
+        0
+      ],
+      "id": "61d0bc86-918f-5e12-ab73-386d5d18405f",
+      "name": "Get skills",
+      "executeOnce": true,
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "ABBZJTm3KUdWB65B",
+          "name": "Airtable - joby"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Puts my verified facts into one numbered list that both Claude calls use, so every\n// CV line can name its source and the check can look the source up:\n//   E3      = experience item 3 (title, type, link, summary)\n//   E3.A2   = achievement 2 of item 3\n//   C14     = line 14 of CV - master (dates, degree, contact: facts the inventory does not keep)\nconst records = (node) => {\n  // Every page of the list (100 rows each): the node reads all pages, one item per page\n  const pages = $(node).all().map((i) => i.json);\n  if (pages[pages.length - 1]?.offset) throw new Error(`${node}: more than 50 pages, raise the page limit`);\n  return pages.flatMap((p) => p.records || []);\n};\n\n// Skills with evidence only. A Gap skill (added by an earlier /tailor) is a skill I do NOT have.\nconst skillRows = records('Get skills');\nconst skills = skillRows\n  .filter((r) => r.fields.skill_name && r.fields.profile_status !== 'Gap')\n  .map((r) => ({\n    record_id: r.id,\n    name: r.fields.skill_name.trim(),\n    aliases: String(r.fields.aliases || '').split(',').map((a) => a.trim()).filter(Boolean),\n    category: r.fields.category || '',\n    status: r.fields.profile_status || '',\n  }));\nconst skillName = Object.fromEntries(skillRows.map((r) => [r.id, r.fields.skill_name]));\n\nconst typeOrder = { Education: 0, Job: 1, Project: 2, Military: 3, Activity: 4, 'Listed only': 5 };\nconst experience = records('Get experience')\n  .filter((r) => r.fields.title)\n  .sort((a, b) => (typeOrder[a.fields.type] ?? 9) - (typeOrder[b.fields.type] ?? 9) || a.fields.title.localeCompare(b.fields.title))\n  .map((r, i) => {\n    const id = `E${i + 1}`;\n    const achievements = String(r.fields.achievements || '').split('\\n')\n      .map((l) => l.trim()).filter((l) => l.startsWith('- '))\n      .map((l, j) => {\n        const m = l.slice(2).match(/^(.*?)\\s*\\[([^\\]]*)\\]$/);\n        return { id: `${id}.A${j + 1}`, text: (m ? m[1] : l.slice(2)).trim(), sources: m ? m[2] : '' };\n      });\n    return {\n      id,\n      record_id: r.id,\n      title: r.fields.title.trim(),\n      type: r.fields.type || '',\n      appears_in: (r.fields.appears_in || []).join(', '),\n      url: r.fields.url || '',\n      summary: String(r.fields.summary || '').trim(),\n      achievements,\n      skills: (r.fields.skills_used || []).map((sid) => skillName[sid]).filter(Boolean),\n      // How I approved this project to be written on a tailored CV\n      cv_text: String(r.fields.cv_text || '').trim(),\n      cv_approved: Boolean(r.fields.cv_approved),\n    };\n  });\n\nconst cvText = String($('Read CV').first().json.data || '').replace(/\\r/g, '');\nconst cvLines = cvText.split('\\n').map((l) => l.trim()).filter(Boolean)\n  .map((text, i) => ({ id: `C${i + 1}`, text }));\n\n// ---------- the same facts as text for the prompts\nfor (const e of experience) e.text = [\n  `[${e.id}] ${e.title} (type: ${e.type}; appears in: ${e.appears_in || '-'}${e.url ? `; link: ${e.url}` : ''})`,\n  `  Summary: ${e.summary || '-'}`,\n  ...e.achievements.map((a) => `  [${a.id}] ${a.text}${a.sources ? ` (source: ${a.sources})` : ''}`),\n  `  Skills shown: ${e.skills.join(', ') || '-'}`,\n].join('\\n');\nconst expText = experience.map((e) => e.text).join('\\n\\n');\nconst skillText = skills.map((s) => `- ${s.name} (${s.category}; ${s.status}${s.aliases.length ? `; also called: ${s.aliases.join(', ')}` : ''})`).join('\\n');\nconst cvLineText = cvLines.map((l) => `[${l.id}] ${l.text}`).join('\\n');\n\nreturn [{\n  json: {\n    experience,\n    skills,\n    // The CV's TECHNICAL SKILLS section: spoken languages have their own LANGUAGES section,\n    // and soft skills (troubleshooting, leadership) are shown by the bullets, not listed\n    cv_skill_names: skills.filter((s) => !['Spoken language', 'Soft skill'].includes(s.category)).map((s) => s.name),\n    cv_lines: cvLines,\n    prompt_text: {\n      experience: expText,\n      skills: skillText,\n      cv: cvLineText,\n    },\n  },\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        0
+      ],
+      "id": "7839ca36-93a0-56a9-afe4-0785ffafb3ea",
+      "name": "Build inventory"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.airtable.com/v0/{{ $('Settings').first().json.base_id }}/Eval%20Postings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "options": {
+          "pagination": {
+            "pagination": {
+              "paginationMode": "updateAParameterInEachRequest",
+              "parameters": {
+                "parameters": [
+                  {
+                    "type": "qs",
+                    "name": "offset",
+                    "value": "={{ $response.body.offset }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ !$response.body.offset }}",
+              "limitPagesFetched": true,
+              "maxRequests": 50
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2016,
+        0
+      ],
+      "id": "2558ee6f-64d9-5276-b491-f115bdc4596e",
+      "name": "Get eval postings",
+      "executeOnce": true,
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "ABBZJTm3KUdWB65B",
+          "name": "Airtable - joby"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.airtable.com/v0/{{ $('Settings').first().json.base_id }}/Eval%20Runs",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "options": {
+          "pagination": {
+            "pagination": {
+              "paginationMode": "updateAParameterInEachRequest",
+              "parameters": {
+                "parameters": [
+                  {
+                    "type": "qs",
+                    "name": "offset",
+                    "value": "={{ $response.body.offset }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ !$response.body.offset }}",
+              "limitPagesFetched": true,
+              "maxRequests": 50
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2464,
+        0
+      ],
+      "id": "aa1be7ec-4391-534d-93f5-1ca5de39545d",
+      "name": "Get eval runs",
+      "executeOnce": true,
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "ABBZJTm3KUdWB65B",
+          "name": "Airtable - joby"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Each step below runs once, however many pages were read\nreturn [{ json: {} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2688,
+        0
+      ],
+      "id": "58e76439-b2b7-537a-8e08-8fa782e4cf74",
+      "name": "One item"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The evaluation set as saved in Airtable: each posting's row holds its requirements with my answers, as text\n// (requirements_list), and one row of Eval Runs holds the profile my labels belong to (frozen, so a change in my\n// CV is not mistaken for a change in the scores)\nconst rows = (node) => $(node).all().flatMap((i) => i.json.records || []).map((r) => ({ id: r.id, ...r.fields }));\nconst packEval = (list) => `[\\n${list.map((r) => JSON.stringify(r)).join(',\\n')}\\n]`;\nconst evalPostings = () => rows('Get eval postings').filter((p) => p.eval_id)\n  .map((p) => ({ ...p, requirements: JSON.parse(p.requirements_list || '[]') }))\n  .sort((a, b) => a.eval_id.localeCompare(b.eval_id));\nconst frozenProfile = () => rows('Get eval runs').filter((r) => r.profile).sort((a, b) => String(b.run_at).localeCompare(String(a.run_at)))[0];\nconst request = $('Request').first().json;\n\n// prepare: one call of 05 per new posting, for its list of requirements only (a posting that was scored\n// before gives its saved list). A posting that is already in the set is left alone\nconst inventory = $('Build inventory').first().json;\nconst known = new Set(evalPostings().map((p) => p.eval_id));\nif (request.mode !== 'prepare') return [];\nreturn request.postings.filter((p) => !known.has(p.eval_id)).map((p) => ({\n  json: {\n    posting: { unique_key: p.unique_key || `eval:${p.eval_id}`, title: p.title, company: p.company, text: p.text, url: p.url },\n    inventory: {\n      prompt_text: { experience: inventory.prompt_text.experience, skills: inventory.prompt_text.skills },\n      experience_ids: inventory.experience.map((e) => e.id),\n      skill_names: inventory.skills.map((s) => s.name),\n    },\n    user_filter: $('Check user').first().json.user_filter,\n    eval: { id: p.eval_id },\n  },\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2912,
+        -240
+      ],
+      "id": "5f481853-5437-5c6c-914d-06d3da9e869b",
+      "name": "Plan prepare"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "scorePosting05AB"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3136,
+        -240
+      ],
+      "id": "57aee831-1951-5807-82ae-3804cf18fc5f",
+      "name": "Get requirements",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The evaluation set as saved in Airtable: each posting's row holds its requirements with my answers, as text\n// (requirements_list), and one row of Eval Runs holds the profile my labels belong to (frozen, so a change in my\n// CV is not mistaken for a change in the scores)\nconst rows = (node) => $(node).all().flatMap((i) => i.json.records || []).map((r) => ({ id: r.id, ...r.fields }));\nconst packEval = (list) => `[\\n${list.map((r) => JSON.stringify(r)).join(',\\n')}\\n]`;\nconst evalPostings = () => rows('Get eval postings').filter((p) => p.eval_id)\n  .map((p) => ({ ...p, requirements: JSON.parse(p.requirements_list || '[]') }))\n  .sort((a, b) => a.eval_id.localeCompare(b.eval_id));\nconst frozenProfile = () => rows('Get eval runs').filter((r) => r.profile).sort((a, b) => String(b.run_at).localeCompare(String(a.run_at)))[0];\nconst request = $('Request').first().json;\n\n// The new rows of the set. The answers of 05 are dropped here on purpose: only the wording of the\n// requirements is kept, so the labels are given without seeing what the system said\nconst base = `https://api.airtable.com/v0/${$('Settings').first().json.base_id}/`;\nconst inventory = $('Build inventory').first().json;\nconst answers = $input.all().map((i) => i.json).filter((a) => a.eval_details);\nconst byId = Object.fromEntries(request.postings.map((p) => [p.eval_id, p]));\nconst postings = answers.map((a) => {\n  const p = byId[a.eval_details.id];\n  return { eval_id: p.eval_id, job_title: p.title, company: p.company, ...(p.url ? { url: p.url } : {}), role_field: a.role_field, full_text: p.text,\n    ...(a.position_level ? { position_level: a.position_level } : {}),\n    requirements_list: packEval(a.requirements.map((r) => ({ name: r.name, kind: r.kind, importance: r.importance, wording_in_posting: r.wording_in_posting }))) };\n});\nconst profile = frozenProfile() ? [] : [{\n  run_name: 'Profile of the labels', run_at: $now.toFormat('yyyy-MM-dd HH:mm'),\n  profile: JSON.stringify({ prompt_text: { experience: inventory.prompt_text.experience, skills: inventory.prompt_text.skills },\n    experience_ids: inventory.experience.map((e) => e.id), skill_names: inventory.skills.map((s) => s.name) }),\n}];\n// Upsert by key: a run that stopped in the middle can be repeated without writing a row twice\nconst chunks = (table, key, list) => Array.from({ length: Math.ceil(list.length / 10) }, (_, i) => ({\n  json: { method: 'PATCH', url: base + encodeURIComponent(table), body: { performUpsert: { fieldsToMergeOn: [key] }, typecast: true, records: list.slice(i * 10, i * 10 + 10).map((fields) => ({ fields })) } },\n}));\nreturn [...chunks('Eval Runs', 'run_name', profile), ...chunks('Eval Postings', 'eval_id', postings)];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        -240
+      ],
+      "id": "534dd523-00ca-549f-830f-3b74595df12c",
+      "name": "Plan rows"
+    },
+    {
+      "parameters": {
+        "method": "={{ $json.method }}",
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 200
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3584,
+        -240
+      ],
+      "id": "c0903930-d000-5619-adc6-4da270a6ac6a",
+      "name": "Write rows",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "ABBZJTm3KUdWB65B",
+          "name": "Airtable - joby"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "// The evaluation set as saved in Airtable: each posting's row holds its requirements with my answers, as text\n// (requirements_list), and one row of Eval Runs holds the profile my labels belong to (frozen, so a change in my\n// CV is not mistaken for a change in the scores)\nconst rows = (node) => $(node).all().flatMap((i) => i.json.records || []).map((r) => ({ id: r.id, ...r.fields }));\nconst packEval = (list) => `[\\n${list.map((r) => JSON.stringify(r)).join(',\\n')}\\n]`;\nconst evalPostings = () => rows('Get eval postings').filter((p) => p.eval_id)\n  .map((p) => ({ ...p, requirements: JSON.parse(p.requirements_list || '[]') }))\n  .sort((a, b) => a.eval_id.localeCompare(b.eval_id));\nconst frozenProfile = () => rows('Get eval runs').filter((r) => r.profile).sort((a, b) => String(b.run_at).localeCompare(String(a.run_at)))[0];\nconst request = $('Request').first().json;\n\n// labels: my answers, given in a chat and saved in a file, into the rows of the set.\n//   labels: [{ eval_id, recommendation, score, missing?, notes?, levels: ['Met', ...], problems?: { '3': 'why' } }]\nif (request.mode !== 'labels') return [];\nconst base = `https://api.airtable.com/v0/${$('Settings').first().json.base_id}/`;\nconst set = Object.fromEntries(evalPostings().map((p) => [p.eval_id, p]));\nconst postings = [];\nfor (const l of request.labels) {\n  const p = set[l.eval_id];\n  if (!p) throw new Error(`${l.eval_id} is not in Eval Postings`);\n  if (l.levels.length !== p.requirements.length) throw new Error(`${l.eval_id}: ${l.levels.length} answers for ${p.requirements.length} requirements`);\n  if (!['Apply', 'Stretch', 'Skip'].includes(l.recommendation) || !(l.score >= 0 && l.score <= 100)) throw new Error(`${l.eval_id}: the recommendation or the score is missing`);\n  const requirements = l.levels.map((level, i) => {\n    const problem = l.problems?.[i + 1] || null;\n    if (!['Met', 'Partial', 'Missing'].includes(level) && !problem) throw new Error(`${l.eval_id}: requirement ${i + 1} has no answer`);\n    const { my_level, list_problem, ...asked } = p.requirements[i];\n    return { ...asked, ...(problem ? { list_problem: problem } : { my_level: level }) };\n  });\n  postings.push({ id: p.id, fields: { my_recommendation: l.recommendation, my_score: l.score, missing_requirements: l.missing || null, notes: l.notes || null, labeled_at: $now.toFormat('yyyy-MM-dd'),\n    requirements_list: packEval(requirements) } });\n}\nconst chunks = (table, list) => Array.from({ length: Math.ceil(list.length / 10) }, (_, i) => ({\n  json: { method: 'PATCH', url: base + encodeURIComponent(table), body: { typecast: true, records: list.slice(i * 10, i * 10 + 10) } },\n}));\nreturn chunks('Eval Postings', postings);\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2912,
+        0
+      ],
+      "id": "52493e38-e152-5ac8-8bd0-724ce7f362da",
+      "name": "Plan labels"
+    },
+    {
+      "parameters": {
+        "method": "={{ $json.method }}",
+        "url": "={{ $json.url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 200
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3136,
+        0
+      ],
+      "id": "5918b6b6-272f-5316-bb8f-82e605de33e1",
+      "name": "Write labels",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "ABBZJTm3KUdWB65B",
+          "name": "Airtable - joby"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "// The evaluation set as saved in Airtable: each posting's row holds its requirements with my answers, as text\n// (requirements_list), and one row of Eval Runs holds the profile my labels belong to (frozen, so a change in my\n// CV is not mistaken for a change in the scores)\nconst rows = (node) => $(node).all().flatMap((i) => i.json.records || []).map((r) => ({ id: r.id, ...r.fields }));\nconst packEval = (list) => `[\\n${list.map((r) => JSON.stringify(r)).join(',\\n')}\\n]`;\nconst evalPostings = () => rows('Get eval postings').filter((p) => p.eval_id)\n  .map((p) => ({ ...p, requirements: JSON.parse(p.requirements_list || '[]') }))\n  .sort((a, b) => a.eval_id.localeCompare(b.eval_id));\nconst frozenProfile = () => rows('Get eval runs').filter((r) => r.profile).sort((a, b) => String(b.run_at).localeCompare(String(a.run_at)))[0];\nconst request = $('Request').first().json;\n\n// run: one call of 05 per labeled posting, with the frozen requirements and the frozen profile\nif (request.mode !== 'run') return [];\nconst labeled = evalPostings().filter((p) => p.my_recommendation && p.requirements.length);\nconst frozen = frozenProfile();\nif (!labeled.length || !frozen) throw new Error('The evaluation set has no labeled postings yet');\nreturn labeled.slice(0, request.limit || labeled.length).map((p) => ({\n  json: {\n    posting: { unique_key: `eval:${p.eval_id}`, title: p.job_title || '', company: p.company || '', text: p.full_text, url: p.url || '' },\n    inventory: JSON.parse(frozen.profile),\n    user_filter: $('Check user').first().json.user_filter,\n    eval: {\n      id: p.eval_id,\n      judge_model: request.judge_model,\n      samples: request.samples,\n      position_level: p.position_level || '',\n      role_field: p.role_field || '',\n      requirements: p.requirements.map((r) => ({ name: r.name, kind: r.kind, importance: r.importance, wording_in_posting: r.wording_in_posting || '' })),\n    },\n  },\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2912,
+        240
+      ],
+      "id": "d98d531b-422e-55b2-b263-8abff68f99ae",
+      "name": "Plan run"
+    },
+    {
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "scorePosting05AB"
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3136,
+        240
+      ],
+      "id": "8be81ae7-a526-5c4e-936e-67a1b63e7a39",
+      "name": "Score posting",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The evaluation set as saved in Airtable: each posting's row holds its requirements with my answers, as text\n// (requirements_list), and one row of Eval Runs holds the profile my labels belong to (frozen, so a change in my\n// CV is not mistaken for a change in the scores)\nconst rows = (node) => $(node).all().flatMap((i) => i.json.records || []).map((r) => ({ id: r.id, ...r.fields }));\nconst packEval = (list) => `[\\n${list.map((r) => JSON.stringify(r)).join(',\\n')}\\n]`;\nconst evalPostings = () => rows('Get eval postings').filter((p) => p.eval_id)\n  .map((p) => ({ ...p, requirements: JSON.parse(p.requirements_list || '[]') }))\n  .sort((a, b) => a.eval_id.localeCompare(b.eval_id));\nconst frozenProfile = () => rows('Get eval runs').filter((r) => r.profile).sort((a, b) => String(b.run_at).localeCompare(String(a.run_at)))[0];\nconst request = $('Request').first().json;\n\n// The score of one list of judgments, in three steps:\n//   1. The fit: Must weighs 2, Nice to have 1; Met earns 1, Partial 0.5, Missing 0.\n//   2. The level of the position (my decision, 2026-12-27): I look for a student job. A student or intern role\n//      keeps its fit, a full-time entry-level role is shown but gets 75% of it, and a role that asks\n//      for more experience gets 0.\n//   3. The field of the work (my decision, 2026-12-27): a role outside my fields gets 75%, on top of the level.\n//      I may meet everything an office job asks for and still not want it.\n// A level or a field that is not known changes nothing.\n// Apply >= 70, Stretch >= 45, else Skip; 2 or more Musts missing -> at most Stretch.\n// Shared by 05 (the judges' answers) and 12 (my own answers), so both are scored the same way.\nconst WEIGHT = { Must: 2, 'Nice to have': 1 };\nconst EARN = { Met: 1, Partial: 0.5, Missing: 0 };\nconst LEVEL_FACTOR = { Student: 1, Intern: 1, Junior: 0.75, 'Mid+': 0 };\n// The only list of my fields: the builders of 07 and 08 read it from here (common/n8n_build.py)\nconst MY_FIELDS = ['Data & analytics', 'Software development', 'QA & automation', 'Information systems & IT'];\nconst OTHER_FIELD_FACTOR = 0.75;\nconst levelFactor = (position) => LEVEL_FACTOR[position?.position_level] ?? 1;\nconst fieldFactor = (position) => (!position?.role_field || MY_FIELDS.includes(position.role_field) ? 1 : OTHER_FIELD_FACTOR);\nconst scoreFactor = (position) => levelFactor(position) * fieldFactor(position);\nconst recommend = (score, mustMissing) => {\n  const r = score >= 70 ? 'Apply' : score >= 45 ? 'Stretch' : 'Skip';\n  return r === 'Apply' && mustMissing >= 2 ? 'Stretch' : r;\n};\n// list: [{ importance, level }], position: { position_level, role_field }\nconst scoreOf = (list, position) => {\n  let total = 0;\n  let earned = 0;\n  let mustMissing = 0;\n  for (const { importance, level } of list) {\n    total += WEIGHT[importance];\n    earned += WEIGHT[importance] * EARN[level];\n    if (importance === 'Must' && level === 'Missing') mustMissing += 1;\n  }\n  const fit = (100 * earned) / total;\n  const score = fit * scoreFactor(position);\n  return { fit, score, recommendation: recommend(score, mustMissing) };\n};\n// Why the score is lower than the fit, for the messages; empty when it is not\nconst scoreNote = (position, fit) => {\n  const factor = scoreFactor(position);\n  if (factor === 1) return '';\n  if (factor === 0) return `Asks for experience, not a student or entry-level role: the score is 0 (the fit alone is ${fit})`;\n  const reasons = [levelFactor(position) < 1 && 'entry level, not a student role', fieldFactor(position) < 1 && `outside your fields (${position.role_field})`].filter(Boolean).join('; ');\n  return `${reasons[0].toUpperCase()}${reasons.slice(1)}: the score is ${Math.round(factor * 100)}% of the fit (${fit})`;\n};\n\n// How well one run of 05 agrees with my own answers. Pure functions, no n8n: tested in metrics.test.js.\n//   postings: [{ eval_id, position_level, role_field, my_recommendation, my_score, requirements: [{ importance, my_level, list_problem }] }]\n//   results:  { eval_id: { score, recommendation, levels: [...], judges: [{ score, recommendation, levels }] } }\n// levels follow the order of the posting's requirements. A posting with no usable result is a failure:\n// it is counted apart and is never counted as a wrong answer. A requirement I marked as wrongly extracted\n// (no level of mine) is left out of the per-requirement numbers.\n// Needs scoreOf (score/formula.js), put on top of this code.\nconst LEVELS = ['Missing', 'Partial', 'Met'];\nconst RECOMMENDATIONS = ['Skip', 'Stretch', 'Apply'];\nconst avg = (list) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : null);\nconst pct = (list, test) => (list.length ? (100 * list.filter(test).length) / list.length : null);\nconst round = (n, digits = 1) => (n == null ? null : Math.round(n * 10 ** digits) / 10 ** digits);\n\n// What always giving my most common answer would get\nconst commonest = (answers) => {\n  const n = {};\n  for (const a of answers) n[a] = (n[a] || 0) + 1;\n  const [answer, count] = Object.entries(n).sort((a, b) => b[1] - a[1])[0] || [null, 0];\n  return { answer, agreement: answers.length ? (100 * count) / answers.length : null };\n};\n\n// Spearman's rank correlation; equal values share their average rank. null when one side never changes\nconst spearman = (xs, ys) => {\n  if (xs.length < 3) return null;\n  const ranks = (v) => v.map((x) => avg(v.map((y, i) => [y, i]).sort((a, b) => a[0] - b[0])\n    .map(([y], r) => (y === x ? r + 1 : null)).filter((r) => r != null)));\n  const [a, b] = [ranks(xs), ranks(ys)];\n  const [ma, mb] = [avg(a), avg(b)];\n  const cov = a.reduce((s, v, i) => s + (v - ma) * (b[i] - mb), 0);\n  const [va, vb] = [a, b].map((r, k) => r.reduce((s, v) => s + (v - [ma, mb][k]) ** 2, 0));\n  return va && vb ? cov / Math.sqrt(va * vb) : null;\n};\n\n// 95% interval by drawing whole postings again (the requirements of one posting are not independent).\n// groups: one list of numbers per posting. The draw is seeded: the same data always gives the same interval\nconst interval = (groups, times = 2000) => {\n  const filled = groups.filter((g) => g.length);\n  if (filled.length < 3) return null;\n  let seed = 20261227;\n  const random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };\n  const means = Array.from({ length: times }, () => avg(filled.flatMap(() => filled[Math.floor(random() * filled.length)]))).sort((a, b) => a - b);\n  return [round(means[Math.floor(times * 0.025)]), round(means[Math.ceil(times * 0.975) - 1])];\n};\n\nconst usable = (p, r) => Boolean(r) && Array.isArray(r.levels) && r.levels.length === p.requirements.length && r.levels.every((l) => LEVELS.includes(l));\n\nfunction measure(postings, results) {\n  const done = postings.filter((p) => usable(p, results[p.eval_id]));\n  const pairs = (levelsOf) => done.flatMap((p) => levelsOf(results[p.eval_id]).flatMap((levels) => p.requirements\n    .map((r, i) => ({ mine: r.my_level, theirs: levels[i] })).filter((x) => x.mine)));\n  const reqs = pairs((r) => [r.levels]);\n  const rank = (l) => LEVELS.indexOf(l);\n  const confusion = Object.fromEntries(LEVELS.map((mine) => [mine, Object.fromEntries(LEVELS.map((theirs) => [theirs, reqs.filter((x) => x.mine === mine && x.theirs === theirs).length]))]));\n  const single = pairs((r) => r.judges.map((j) => j.levels));\n  const singlePostings = done.flatMap((p) => results[p.eval_id].judges.map((j) => ({ p, j })));\n  // The formula on my own levels: a gap here is the weights or the thresholds, not the model\n  const mine = done.map((p) => ({ p, list: p.requirements.filter((r) => r.my_level).map((r) => ({ importance: r.importance, level: r.my_level })) }))\n    .filter((x) => x.list.length).map(({ p, list }) => ({ p, own: scoreOf(list, p) }));\n  return {\n    postings: postings.length,\n    failures: postings.filter((p) => !usable(p, results[p.eval_id])).map((p) => p.eval_id),\n    requirements: reqs.length,\n    list_problems: postings.flatMap((p) => p.requirements).filter((r) => r.list_problem).length,\n    requirement: {\n      agreement: round(pct(reqs, (x) => x.mine === x.theirs)),\n      interval: interval(done.map((p) => p.requirements.map((r, i) => (r.my_level ? 100 * (r.my_level === results[p.eval_id].levels[i]) : null)).filter((v) => v != null))),\n      inflated: round(pct(reqs, (x) => rank(x.theirs) > rank(x.mine))),\n      missed: round(pct(reqs, (x) => rank(x.theirs) < rank(x.mine))),\n      baseline: round(commonest(reqs.map((x) => x.mine)).agreement),\n      baseline_answer: commonest(reqs.map((x) => x.mine)).answer,\n      confusion,\n    },\n    recommendation: {\n      agreement: round(pct(done, (p) => p.my_recommendation === results[p.eval_id].recommendation)),\n      baseline: round(commonest(done.map((p) => p.my_recommendation)).agreement),\n      baseline_answer: commonest(done.map((p) => p.my_recommendation)).answer,\n      confusion: Object.fromEntries(RECOMMENDATIONS.map((m) => [m, Object.fromEntries(RECOMMENDATIONS.map((t) => [t, done.filter((p) => p.my_recommendation === m && results[p.eval_id].recommendation === t).length]))])),\n      // I would have sent my CV, the system told me to skip\n      dangerous: done.filter((p) => p.my_recommendation !== 'Skip' && results[p.eval_id].recommendation === 'Skip').map((p) => p.eval_id),\n    },\n    score: {\n      gap: round(avg(done.map((p) => Math.abs(results[p.eval_id].score - p.my_score)))),\n      bias: round(avg(done.map((p) => results[p.eval_id].score - p.my_score))),\n      rank_correlation: round(spearman(done.map((p) => p.my_score), done.map((p) => results[p.eval_id].score)), 2),\n    },\n    single_judge: {\n      requirement_agreement: round(pct(single, (x) => x.mine === x.theirs)),\n      recommendation_agreement: round(pct(singlePostings, ({ p, j }) => j.recommendation === p.my_recommendation)),\n      score_gap: round(avg(singlePostings.map(({ p, j }) => Math.abs(j.score - p.my_score)))),\n    },\n    formula_on_my_levels: {\n      recommendation_agreement: round(pct(mine, ({ p, own }) => own.recommendation === p.my_recommendation)),\n      score_gap: round(avg(mine.map(({ p, own }) => Math.abs(own.score - p.my_score)))),\n      score_bias: round(avg(mine.map(({ p, own }) => own.score - p.my_score))),\n      rank_correlation: round(spearman(mine.map(({ p }) => p.my_score), mine.map(({ own }) => own.score)), 2),\n    },\n  };\n}\n\n// The difference between two runs on the postings both answered: b minus a, in points of agreement per requirement\nfunction compare(postings, a, b) {\n  const both = postings.filter((p) => usable(p, a[p.eval_id]) && usable(p, b[p.eval_id]));\n  const groups = both.map((p) => p.requirements.map((r, i) => (r.my_level\n    ? 100 * ((r.my_level === b[p.eval_id].levels[i]) - (r.my_level === a[p.eval_id].levels[i])) : null)).filter((v) => v != null));\n  const danger = (r) => both.filter((p) => p.my_recommendation !== 'Skip' && r[p.eval_id].recommendation === 'Skip').map((p) => p.eval_id);\n  const before = danger(a);\n  return {\n    postings: both.length,\n    difference: round(avg(groups.flat())),\n    interval: interval(groups),\n    same_level: round(pct(both.flatMap((p) => p.requirements.map((_, i) => a[p.eval_id].levels[i] === b[p.eval_id].levels[i])), Boolean)),\n    new_dangerous: danger(b).filter((id) => !before.includes(id)),\n  };\n}\n\n// Measures the run (metrics.js), compares it with the last full run, and builds the Eval Runs row and the message\nconst asked = $('Plan run').all().map((i) => i.json);\nconst postings = evalPostings().filter((p) => asked.some((a) => a.eval.id === p.eval_id));\nconst answers = $input.all().map((i) => i.json);\nconst results = Object.fromEntries(answers.filter((a) => a.eval_details).map((a) => [a.eval_details.id, {\n  score: a.score, recommendation: a.recommendation, levels: a.requirements.map((r) => r.match_level), judges: a.eval_details.judges,\n}]));\nconst m = measure(postings, results);\nconst cost = answers.reduce((s, a) => s + (a.cost_usd || 0), 0);\nconst hashes = [...new Set(answers.filter((a) => a.eval_details).map((a) => a.eval_details.prompt_hash))];\nconst models = [...new Set(Object.values(results).flatMap((r) => r.judges.map((j) => j.model)))];\nconst full = !request.limit;\n\nconst earlier = rows('Get eval runs').filter((r) => r.details && JSON.parse(r.metrics || '{}').full)\n  .sort((a, b) => String(b.run_at).localeCompare(String(a.run_at)))[0];\nconst change = earlier ? { to: earlier.run_name, ...compare(postings, JSON.parse(earlier.details), results) } : null;\n\nconst run_at = $now.toFormat('yyyy-MM-dd HH:mm');\nconst run_name = `${run_at} ${request.judge_model} x${request.samples}${full ? '' : ' (part of the set)'}`;\nconst range = (i) => (i ? ` (95%: ${i[0]} to ${i[1]})` : '');\nconst lines = [\n  `<b>🎯 Score evaluation</b>: ${request.judge_model} x${request.samples}`,\n  `${m.postings} postings, ${m.requirements} requirements${m.failures.length ? `, ⚠️ ${m.failures.length} without an answer` : ''}`,\n  '',\n  `Requirements: <b>${m.requirement.agreement}%</b> like me${range(m.requirement.interval)}; always \"${m.requirement.baseline_answer}\" would get ${m.requirement.baseline}%`,\n  `Too generous ${m.requirement.inflated}%, too strict ${m.requirement.missed}%`,\n  `Recommendation: <b>${m.recommendation.agreement}%</b> like me; always \"${m.recommendation.baseline_answer}\" would get ${m.recommendation.baseline}%`,\n  `Score: ${m.score.gap} points from mine on average, rank correlation ${m.score.rank_correlation ?? '-'}`,\n  `Told me to skip a posting I would send to: <b>${m.recommendation.dangerous.length}</b>`,\n  ...(change ? ['', `Against the last run (${change.to}): ${change.difference > 0 ? '+' : ''}${change.difference} points${range(change.interval)}`] : []),\n  '', `Cost: $${cost.toFixed(2)}`,\n];\nreturn [{ json: {\n  text: lines.join('\\n'),\n  metrics: m,\n  change,\n  fields: {\n    run_name, run_at, judge_model: models.join(', '), samples: request.samples, prompt_hash: hashes.join(', '),\n    postings: m.postings, requirements: m.requirements, requirement_agreement: m.requirement.agreement,\n    recommendation_agreement: m.recommendation.agreement, score_gap: m.score.gap, rank_correlation: m.score.rank_correlation,\n    dangerous_misses: m.recommendation.dangerous.length, cost_usd: cost,\n    metrics: JSON.stringify({ full, ...m, change }), details: JSON.stringify(results),\n  },\n} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        240
+      ],
+      "id": "a31abf36-ed36-50ac-b923-21fe4f1517da",
+      "name": "Measure"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.airtable.com/v0/{{ $('Settings').first().json.base_id }}/Eval%20Runs",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "airtableTokenApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ typecast: true, records: [{ fields: $json.fields }] }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3584,
+        240
+      ],
+      "id": "92337350-7e37-5e4a-a963-caef8c360b02",
+      "name": "Save run",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "ABBZJTm3KUdWB65B",
+          "name": "Airtable - joby"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "chatId": "={{ $('Check user').first().json.chat_id }}",
+        "text": "={{ $('Measure').first().json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3808,
+        240
+      ],
+      "id": "04b4e198-d824-5d7d-af0c-328b5c58f533",
+      "name": "Send summary",
+      "credentials": {
+        "telegramApi": {
+          "id": "JRUSc8S1S2c7RzW2",
+          "name": "Telegram - joby"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "content": "## 12 · Score evaluation\nBy hand, after a change of a prompt or a model. Every posting I labeled myself goes through `05 - score posting` with its frozen requirements and profile → agreement with my answers, against the last run → Eval Runs → Telegram.\nNew postings (prepare) and my answers (labels) enter through `src/eval/build_eval.py --input-file`.",
+        "height": 240,
+        "width": 520,
+        "color": 7
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -420
+      ],
+      "id": "079cf0ee-d17f-537d-820c-61dd9b0c354f",
+      "name": "Note"
+    }
+  ],
+  "connections": {
+    "Run by hand": {
+      "main": [
+        [
+          {
+            "node": "Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read CV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read CV": {
+      "main": [
+        [
+          {
+            "node": "Get user",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get user": {
+      "main": [
+        [
+          {
+            "node": "Check user",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check user": {
+      "main": [
+        [
+          {
+            "node": "Get experience",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get experience": {
+      "main": [
+        [
+          {
+            "node": "Get skills",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get skills": {
+      "main": [
+        [
+          {
+            "node": "Build inventory",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build inventory": {
+      "main": [
+        [
+          {
+            "node": "Get eval postings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get eval postings": {
+      "main": [
+        [
+          {
+            "node": "Get eval runs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get eval runs": {
+      "main": [
+        [
+          {
+            "node": "One item",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item": {
+      "main": [
+        [
+          {
+            "node": "Plan prepare",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Plan labels",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Plan run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan prepare": {
+      "main": [
+        [
+          {
+            "node": "Get requirements",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get requirements": {
+      "main": [
+        [
+          {
+            "node": "Plan rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan rows": {
+      "main": [
+        [
+          {
+            "node": "Write rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan labels": {
+      "main": [
+        [
+          {
+            "node": "Write labels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan run": {
+      "main": [
+        [
+          {
+            "node": "Score posting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score posting": {
+      "main": [
+        [
+          {
+            "node": "Measure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Measure": {
+      "main": [
+        [
+          {
+            "node": "Save run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save run": {
+      "main": [
+        [
+          {
+            "node": "Send summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Jerusalem",
+    "errorWorkflow": "errAlert90Notify"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": []
+}
